@@ -72,6 +72,12 @@ Mark each item `[x]` pass or write what you saw.
   the **original** (oldest) view, not the copy.
 - [ ] **23. Room deleted, then Refresh.** Delete a room that has a DID view, then Refresh that view.
   Expected: skipped with a reason, and the view is left as it is.
+- [ ] **23b. Locked DID view, tag, then Refresh.** In a DID view, lock it (Lock the 3D View > Save
+  Orientation and Lock View) and place a tag. Refresh that view. Expected: `updated 1` with the reason
+  "View is locked; camera kept", the camera and tag stay where they were, and the section box and
+  hidden elements are updated.
+- [ ] **23c. Door and window in the room's walls, side margin 0.** Create with Side margin 0 for a room
+  with a door and a window in its walls. Expected: the door and window are visible (not hidden).
 
 ## D. Settings, templates and names
 

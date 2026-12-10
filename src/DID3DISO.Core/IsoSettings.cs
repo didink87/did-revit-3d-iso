@@ -60,19 +60,27 @@ public static class SettingsStore
     /// Parses JSON. Never throws: null, empty, malformed or wrong-typed input, unknown or integer enum
     /// values all yield defaults. Missing keys keep their defaults.
     /// </summary>
-    public static IsoSettings FromJson(string json)
+    public static IsoSettings FromJson(string json) => TryFromJson(json, out var s) ? s : new IsoSettings();
+
+    /// <summary>
+    /// Parses JSON. Never throws. False (and defaults in <paramref name="s"/>) for null, empty, malformed or
+    /// wrong-typed input and unknown or integer enum values. Missing keys keep their defaults (still true).
+    /// </summary>
+    public static bool TryFromJson(string json, out IsoSettings s)
     {
-        if (string.IsNullOrWhiteSpace(json)) return new IsoSettings();
+        s = new IsoSettings();
+        if (string.IsNullOrWhiteSpace(json)) return false;
         try
         {
-            var s = JsonSerializer.Deserialize<IsoSettings>(json, Options);
-            if (s is null || !Enum.IsDefined(s.Mode) || !Enum.IsDefined(s.Viewpoint)) return new IsoSettings();
+            var parsed = JsonSerializer.Deserialize<IsoSettings>(json, Options);
+            if (parsed is null || !Enum.IsDefined(parsed.Mode) || !Enum.IsDefined(parsed.Viewpoint)) return false;
             // An explicit "NamePattern": null would violate the non-nullable contract.
-            return s.NamePattern is null ? s with { NamePattern = IsoSettings.DefaultNamePattern } : s;
+            s = parsed.NamePattern is null ? parsed with { NamePattern = IsoSettings.DefaultNamePattern } : parsed;
+            return true;
         }
         catch (Exception)
         {
-            return new IsoSettings();
+            return false;
         }
     }
 }

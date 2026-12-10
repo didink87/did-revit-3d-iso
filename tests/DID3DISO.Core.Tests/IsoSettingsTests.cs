@@ -120,4 +120,32 @@ public class IsoSettingsTests
         Assert.True(Enum.IsDefined(s.Mode));
         Assert.True(Enum.IsDefined(s.Viewpoint));
     }
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("null")]
+    [InlineData("{ not json !!")]
+    [InlineData("[1,2]")]
+    [InlineData("{\"SideMarginMm\":\"abc\"}")]
+    [InlineData("{\"Viewpoint\":\"XX\"}")]
+    [InlineData("{\"Mode\":7}")]
+    [InlineData("{\"Viewpoint\":1}")]
+    public void TryFromJson_InvalidInput_ReturnsFalseAndDefaults(string? json)
+    {
+        Assert.False(SettingsStore.TryFromJson(json!, out var s));
+        Assert.Equal(new IsoSettings(), s);
+    }
+
+    [Fact]
+    public void TryFromJson_Valid_ReturnsTrue()
+    {
+        var expected = new IsoSettings { Mode = IsoMode.BoxOnly, Viewpoint = Viewpoint.NW, SideMarginMm = 120, ViewTemplateName = "T" };
+        Assert.True(SettingsStore.TryFromJson(SettingsStore.ToJson(expected), out var s));
+        Assert.Equal(expected, s);
+        Assert.True(SettingsStore.TryFromJson("{\"Mode\":\"BoxOnly\"}", out var partial));
+        Assert.Equal(new IsoSettings { Mode = IsoMode.BoxOnly }, partial);
+        Assert.True(SettingsStore.TryFromJson("{\"NamePattern\":null}", out var np));
+        Assert.Equal(IsoSettings.DefaultNamePattern, np.NamePattern);
+    }
 }

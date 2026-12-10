@@ -385,4 +385,105 @@ public class IsoServiceTests
         }
         finally { doc.Close(false); }
     }
+    [Test]
+    public void LockedView_UpdateAndRefresh_KeepCamera_ApplyBox(Application app)
+    {
+        var doc = Fixtures.NewDoc(app);
+        try
+        {
+            var (room, _, n1, n2) = LRooms(doc);
+            var v = ViewOf(doc, Run(doc, room, new IsoSettings()));
+            Assert.That(n1.IsHidden(v) && n2.IsHidden(v), Is.True, "notch furniture hidden");
+            Fixtures.Tx(doc, () =>
+            {
+                v.SaveOrientationAndLock();
+                ElementTransformUtils.MoveElement(doc, n1.Id, new XYZ(-8, -8, 0)); // n1 moves into room A
+            });
+            Assert.That(v.IsLocked, Is.True, "view locked");
+            var eye = v.GetOrientation().EyePosition;
+            var fwd = v.GetOrientation().ForwardDirection;
+            double width0 = v.GetSectionBox().Max.X - v.GetSectionBox().Min.X;
+
+            var r = Run(doc, room, new IsoSettings { Viewpoint = Viewpoint.NW, SideMarginMm = 1000 });
+            Assert.That(r.Kind, Is.EqualTo(ResultKind.Updated), r.Reason);
+            Assert.That(r.Reason, Does.Contain("View is locked; camera kept"));
+            Assert.That(v.IsLocked, Is.True, "still locked");
+            Assert.That(v.GetOrientation().ForwardDirection.IsAlmostEqualTo(fwd), Is.True, "camera kept");
+            Assert.That(v.GetOrientation().EyePosition.IsAlmostEqualTo(eye), Is.True, "eye kept");
+            double width1 = v.GetSectionBox().Max.X - v.GetSectionBox().Min.X;
+            TestContext.WriteLine($"Locked: width0={width0} width1={width1} reason={r.Reason}");
+            Assert.That(width1, Is.GreaterThan(width0 + 1), "section box applied on the locked view");
+            Assert.That(n1.IsHidden(v), Is.False, "stored hides undone on the locked view");
+            Assert.That(n2.IsHidden(v), Is.True, "isolation applied on the locked view");
+
+            Fixtures.Tx(doc, () => r = IsoService.Refresh(doc, v));
+            Assert.That(r.Kind, Is.EqualTo(ResultKind.Updated), r.Reason);
+            Assert.That(r.Reason, Does.Contain("View is locked; camera kept"));
+
+            var withTemplate = Run(doc, room, new IsoSettings { ViewTemplateName = "No such template" });
+            Assert.That(withTemplate.Kind, Is.EqualTo(ResultKind.Updated), withTemplate.Reason);
+            Assert.That(withTemplate.Reason, Does.Contain("Template 'No such template' not found"));
+            Assert.That(withTemplate.Reason, Does.Contain("View is locked; camera kept"));
+
+            // An existing template is applied to the locked view too.
+            View3D plain = null!;
+            Fixtures.Tx(doc, () =>
+            {
+                plain = IsoViewFactory.CreateView(doc, "Template source");
+                plain.CreateViewTemplate().Name = "Iso test template";
+            });
+            var templated = Run(doc, room, new IsoSettings { ViewTemplateName = "Iso test template" });
+            Assert.That(templated.Kind, Is.EqualTo(ResultKind.Updated), templated.Reason);
+            Assert.That(templated.Reason, Is.EqualTo("View is locked; camera kept"));
+            Assert.That(v.GetOrientation().ForwardDirection.IsAlmostEqualTo(fwd), Is.True, "camera kept after template");
+        }
+        finally { doc.Close(false); }
+    }
+
+    [Test]
+    public void Refresh_CorruptStoredSettings_Skipped(Application app)
+    {
+        var doc = Fixtures.NewDoc(app);
+        try
+        {
+            Room room = null!;
+            Fixtures.Tx(doc, () => room = Fixtures.RectRoom(doc, Fixtures.FirstLevel(doc), 0, 0, 20, 15));
+            var v = ViewOf(doc, Run(doc, room, new IsoSettings { Viewpoint = Viewpoint.NW }));
+            Assert.That(IsoStorage.Read(v)!.SettingsValid, Is.True);
+            var fwd = v.GetOrientation().ForwardDirection;
+            Fixtures.Tx(doc, () =>
+            {
+                var e = v.GetEntity(Autodesk.Revit.DB.ExtensibleStorage.Schema.Lookup(IsoStorage.SchemaGuid));
+                e.Set("SettingsJson", "{ corrupt");
+                v.SetEntity(e);
+            });
+            Assert.That(IsoStorage.Read(v)!.SettingsValid, Is.False);
+
+            RoomResult r = null!;
+            Fixtures.Tx(doc, () => r = IsoService.Refresh(doc, v));
+            Assert.That(r.Kind, Is.EqualTo(ResultKind.Skipped));
+            Assert.That(r.Reason, Is.EqualTo("Stored settings unreadable"));
+            Assert.That(v.GetOrientation().ForwardDirection.IsAlmostEqualTo(fwd), Is.True, "view untouched");
+        }
+        finally { doc.Close(false); }
+    }
+    [Test]
+    public void RunBatch_AllSkipped_RollsBackGroup(Application app)
+    {
+        var doc = Fixtures.NewDoc(app);
+        try
+        {
+            // Each item commits a change but reports Skipped: the group must not be kept (no empty/stray Undo entry).
+            var report = IsoService.RunBatch(doc, "DID3DISO: Refresh 3D Iso", new[] { 1, 2 }, x => "item " + x, x =>
+            {
+                IsoViewFactory.CreateView(doc, "Probe " + x);
+                return new RoomResult("item " + x, ResultKind.Skipped, "skip");
+            }, new FakeSink());
+
+            Assert.That(report.Items.Select(x => x.Kind), Is.EqualTo(new[] { ResultKind.Skipped, ResultKind.Skipped }));
+            Assert.That(new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View>().Select(v => v.Name),
+                Has.None.StartsWith("Probe"), "group rolled back");
+        }
+        finally { doc.Close(false); }
+    }
 }

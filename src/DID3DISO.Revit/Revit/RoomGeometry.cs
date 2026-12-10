@@ -12,9 +12,17 @@ public static class RoomGeometry
 {
     private const double Tol = 1e-9;
 
-    /// <summary>Reads the Finish boundary and Z range of the room; null when it has no boundary segments.</summary>
-    public static RoomShape? Read(RoomTarget t)
+    public const string NotClosedLoop = "Room boundary is not a closed loop";
+
+    /// <summary>Reads the Finish boundary and Z range of the room; null when it has no boundary segments
+    /// or a boundary loop cannot be built.</summary>
+    public static RoomShape? Read(RoomTarget t) => Read(t, out _);
+
+    /// <summary>As <see cref="Read(RoomTarget)"/>; <paramref name="failure"/> is <see cref="NotClosedLoop"/> when the
+    /// boundary segments do not chain into a loop (null otherwise).</summary>
+    public static RoomShape? Read(RoomTarget t, out string? failure)
     {
+        failure = null;
         var opts = new SpatialElementBoundaryOptions { SpatialElementBoundaryLocation = SpatialElementBoundaryLocation.Finish };
         var segLoops = t.Room.GetBoundarySegments(opts);
         if (segLoops is null || segLoops.Count == 0) return null;
@@ -29,7 +37,15 @@ public static class RoomGeometry
             foreach (var s in segs)
             {
                 var c = s.GetCurve().CreateTransformed(t.ToHost);
-                loop.Append(c);
+                try
+                {
+                    loop.Append(c);
+                }
+                catch (Autodesk.Revit.Exceptions.ArgumentException)
+                {
+                    failure = NotClosedLoop; // segments are not contiguous
+                    return null;
+                }
                 foreach (var p in c.Tessellate()) AddPoint(pts, new Vec2(p.X, p.Y));
                 if (t.Link is null && s.ElementId != ElementId.InvalidElementId) ids.Add(s.ElementId);
             }
@@ -67,7 +83,7 @@ public static class RoomGeometry
         }
 
         // Fallback: level + base offset up to the unbounded height.
-        double baseZ = (t.Room.Level?.Elevation ?? 0) + t.Room.BaseOffset;
+        double baseZ = (t.Room.Level?.ProjectElevation ?? 0) + t.Room.BaseOffset;
         double topZ = baseZ + t.Room.UnboundedHeight;
         return (t.ToHost.OfPoint(new XYZ(0, 0, baseZ)).Z, t.ToHost.OfPoint(new XYZ(0, 0, topZ)).Z);
     }

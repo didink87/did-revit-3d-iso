@@ -82,7 +82,7 @@ view, ` (2)`, ` (3)`, ... is appended.
 | Side margin (mm) | 300 | How far the box extends past the room boundary, for example to show wall thickness. 0 or more. |
 | Bottom offset (mm) | 150 | Distance below the room's lowest point, to show the floor slab. |
 | Top offset (mm) | -50 | Added to the room's highest point. A negative value cuts the ceiling or slab above away so you look into the room from above. A positive value includes it. |
-| View template | `<None>` | 3D view templates in the project. The template's settings are copied onto the view once. The view is not linked to the template, so the template cannot override the section box. |
+| View template | `<None>` | 3D view templates in the project. The template's settings are applied to the view (it is not bound to the template) when the view is created, and again on each Update or Refresh using the view's stored settings. Because the view is not bound, the template cannot override the section box. A locked 3D view keeps its camera; its box, template and hidden elements are still updated. |
 | Name pattern | `3D ISO - {Number} {Name}` | `{Number}` and `{Name}` are replaced by the room number and name. |
 
 Settings are saved to `%AppData%\DID3DISO\settings.json` when you click **Create**. Each view also

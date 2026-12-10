@@ -352,4 +352,70 @@ public class IsolationTests
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+    private const string Lib = @"C:\ProgramData\Autodesk\RVT 2026\Libraries\English\US\";
+
+    /// <summary>First symbol of <paramref name="cat"/> in the doc, else the first symbol of the library family at <paramref name="libFile"/>. Call inside a transaction.</summary>
+    private static FamilySymbol SymbolOf(Document doc, BuiltInCategory cat, string libFile)
+    {
+        var sym = new FilteredElementCollector(doc).OfClass(typeof(FamilySymbol)).OfCategory(cat).Cast<FamilySymbol>().FirstOrDefault();
+        if (sym is null)
+        {
+            Assert.That(File.Exists(Lib + libFile), Is.True, "library family " + libFile);
+            doc.LoadFamily(Lib + libFile, out Family fam);
+            sym = (FamilySymbol)doc.GetElement(fam.GetFamilySymbolIds().First());
+        }
+        if (!sym.IsActive) sym.Activate();
+        return sym;
+    }
+
+    [Test]
+    public void Isolate_SideMarginZero_KeepsDoorAndWindowHostedInBoundaryWall(Application app)
+    {
+        var doc = Fixtures.NewDoc(app);
+        try
+        {
+            var lvl = Fixtures.FirstLevel(doc);
+            List<Wall> walls = null!; Room a = null!; FamilyInstance door = null!, window = null!; DirectShape outside = null!;
+            Fixtures.Tx(doc, () =>
+            {
+                walls = Walls(doc, lvl, true, (0, 0), (20, 0), (20, 15), (0, 15));
+                // Thick walls (~2.5 ft): the window frame and door stay inside the wall, clear of the room prism.
+                var thick = (WallType)walls[0].WallType.Duplicate("Thick test wall");
+                var cs = thick.GetCompoundStructure();
+                int core = cs.GetFirstCoreLayerIndex();
+                cs.SetLayerWidth(core, cs.GetLayerWidth(core) + 2.0);
+                thick.SetCompoundStructure(cs);
+                foreach (var w in walls) w.ChangeTypeId(thick.Id);
+                doc.Regenerate();
+                a = doc.Create.NewRoom(lvl, new UV(10, 7.5));
+                var st = Autodesk.Revit.DB.Structure.StructuralType.NonStructural;
+                door = doc.Create.NewFamilyInstance(new XYZ(10, 0, lvl.Elevation), SymbolOf(doc, BuiltInCategory.OST_Doors, @"Doors\M_Door-Single-Panel.rfa"), walls[0], lvl, st);
+                window = doc.Create.NewFamilyInstance(new XYZ(20, 7.5, lvl.Elevation + 3), SymbolOf(doc, BuiltInCategory.OST_Windows, @"Windows\M_Window-Fixed.rfa"), walls[1], lvl, st);
+                outside = Furniture(doc, 22, 5, 22.5, 6); // just beyond the right wall's outer face, inside the enlarged box
+            });
+
+            // Isolation margin 0 (the user's side margin); the box is enlarged so the inserts are surely candidates.
+            var target = RoomResolver.Resolve(doc, new[] { a.Id }, new RunReport()).Single();
+            var shape = RoomGeometry.Read(target) ?? throw new InvalidOperationException("no room shape");
+            var box = BoxFitter.Fit(shape.Outer, shape.MinZ, shape.MaxZ, 4, Bottom, Top);
+            View3D view = null!;
+            Fixtures.Tx(doc, () =>
+            {
+                view = IsoViewFactory.CreateView(doc, "Iso hosted");
+                IsoViewFactory.ApplySectionBox(view, box);
+            });
+            Assert.That(OutsideBox(door, box) || OutsideBox(window, box) || OutsideBox(outside, box), Is.False, "door, window and control lie in the box");
+            TestContext.WriteLine($"Wall width {walls[0].Width:F3} ft");
+
+            var hide = Isolation.ComputeHideSet(doc, view, shape, box, 0);
+            TestContext.WriteLine($"Hosted: hide=[{string.Join(",", hide)}] door={door.Id} window={window.Id} outside={outside.Id}");
+
+            Assert.That(hide, Does.Not.Contain(door.Id), "door hosted in a boundary wall");
+            Assert.That(hide, Does.Not.Contain(window.Id), "window hosted in a boundary wall");
+            Assert.That(hide, Does.Not.Contain(walls[0].Id), "boundary wall");
+            Assert.That(hide, Does.Contain(outside.Id), "element outside the room");
+            HideAll(doc, view, hide);
+        }
+        finally { doc.Close(false); }
+    }
 }

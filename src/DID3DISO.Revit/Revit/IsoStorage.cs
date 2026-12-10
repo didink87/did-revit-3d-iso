@@ -4,8 +4,9 @@ using DID3DISO.Core;
 
 namespace DID3DISO.Revit;
 
-/// <summary>DID3DISO state stored on a view: the room it shows, the settings used and the elements DID3DISO hid.</summary>
-public sealed record IsoRecord(string RoomKey, IsoSettings Settings, IList<ElementId> HiddenIds);
+/// <summary>DID3DISO state stored on a view: the room it shows, the settings used and the elements DID3DISO hid.
+/// <see cref="SettingsValid"/> is false when the stored settings JSON could not be read (Settings then holds defaults).</summary>
+public sealed record IsoRecord(string RoomKey, IsoSettings Settings, IList<ElementId> HiddenIds, bool SettingsValid = true);
 
 /// <summary>Extensible Storage for <see cref="IsoRecord"/>. Note: View.Duplicate copies the entity (docs/spike-notes.md),
 /// so several views can carry the same RoomKey.</summary>
@@ -65,9 +66,9 @@ public static class IsoStorage
         if (e is null || !e.IsValid()) return null;
 
         var key = e.Get<string>(FRoomKey) ?? "";
-        var settings = SettingsStore.FromJson(e.Get<string>(FSettings) ?? "");
+        bool valid = SettingsStore.TryFromJson(e.Get<string>(FSettings) ?? "", out var settings);
         var hidden = e.Get<IList<ElementId>>(FHidden) ?? new List<ElementId>();
-        return new IsoRecord(key, settings, new List<ElementId>(hidden));
+        return new IsoRecord(key, settings, new List<ElementId>(hidden), valid);
     }
 
     /// <summary>All non-template 3D views carrying a record, ordered by ElementId ascending.</summary>

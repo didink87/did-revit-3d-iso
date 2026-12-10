@@ -17,6 +17,8 @@ public static class IsoService
     public const string NoBoundary = "Room has no boundary";
     public const string NotIsoView = "Not a DID3DISO view";
     public const string RoomGone = "Room no longer exists";
+    public const string SettingsUnreadable = "Stored settings unreadable";
+    public const string LockedCameraKept = "View is locked; camera kept";
 
     /// <summary>
     /// Creates the room's view, or updates the oldest view already carrying its key (name kept).
@@ -29,11 +31,12 @@ public static class IsoService
     }
 
     /// <summary>Re-applies the stored settings to <paramref name="v"/>. Call inside an open Transaction.
-    /// Skipped (view untouched) when the view has no record or its room no longer resolves.</summary>
+    /// Skipped (view untouched) when the view has no record, its stored settings are unreadable or its room no longer resolves.</summary>
     public static RoomResult Refresh(Document doc, View3D v)
     {
         var rec = IsoStorage.Read(v);
         if (rec is null) return new RoomResult(v.Name, ResultKind.Skipped, NotIsoView);
+        if (!rec.SettingsValid) return new RoomResult(v.Name, ResultKind.Skipped, SettingsUnreadable);
         var t = RoomResolver.FromKey(doc, rec.RoomKey);
         if (t is null) return new RoomResult(v.Name, ResultKind.Skipped, RoomGone);
         return Apply(doc, t, rec.Settings, v);
@@ -42,7 +45,7 @@ public static class IsoService
     /// <summary>
     /// Runs <paramref name="work"/> per item inside one TransactionGroup (one Undo), one warning-free Transaction per item.
     /// Cancel is checked before each item; an exception rolls back that item only (Failed with its message).
-    /// The group is assimilated when any item committed, else rolled back. Call outside any transaction.
+    /// The group is assimilated when any item committed as Created or Updated, else rolled back (no empty Undo entry). Call outside any transaction.
     /// </summary>
     public static RunReport RunBatch<T>(Document doc, string groupName, IReadOnlyList<T> items, Func<T, string> label,
         Func<T, RoomResult> work, IProgressSink sink)
@@ -74,7 +77,7 @@ public static class IsoService
                         var result = work(item);
                         if (tx.Commit() == TransactionStatus.Committed)
                         {
-                            anyCommitted = true;
+                            if (result.Kind is ResultKind.Created or ResultKind.Updated) anyCommitted = true;
                             report.Add(result);
                         }
                         else
@@ -105,8 +108,8 @@ public static class IsoService
     /// <summary>Shared create/update path. <paramref name="view"/> null → create. Read and Fit run before any change.</summary>
     private static RoomResult Apply(Document doc, RoomTarget t, IsoSettings s, View3D? view)
     {
-        var shape = RoomGeometry.Read(t);
-        if (shape is null) return new RoomResult(t.Label, ResultKind.Skipped, NoBoundary);
+        var shape = RoomGeometry.Read(t, out var failure);
+        if (shape is null) return new RoomResult(t.Label, ResultKind.Skipped, failure ?? NoBoundary);
 
         BoxSpec box;
         try
@@ -130,11 +133,13 @@ public static class IsoService
             UnhideStored(doc, view);
         }
 
-        string? reason = IsoViewFactory.ApplyTemplate(view, s.ViewTemplateName)
-            ? null
-            : $"Template '{s.ViewTemplateName}' not found";
+        var reasons = new List<string>();
+        if (!IsoViewFactory.ApplyTemplate(view, s.ViewTemplateName)) reasons.Add($"Template '{s.ViewTemplateName}' not found");
         IsoViewFactory.ApplySectionBox(view, box);
-        IsoViewFactory.ApplyOrientation(view, box, s.Viewpoint);
+        // A locked view (locked to tag it) rejects SetOrientation; its section box, template and hiding still apply.
+        if (view.IsLocked) reasons.Add(LockedCameraKept);
+        else IsoViewFactory.ApplyOrientation(view, box, s.Viewpoint);
+        string? reason = reasons.Count > 0 ? string.Join(". ", reasons) : null;
 
         var hidden = new List<ElementId>();
         if (s.Mode == IsoMode.IsolateRoom)

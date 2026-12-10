@@ -16,7 +16,8 @@ public static class Isolation
     /// <summary>
     /// Host model elements whose bbox meets the box (axis-aligned outline of the footprint x box Z range) minus the keep set:
     /// elements intersecting the room prism (loops offset by <paramref name="sideMarginFt"/>, extruded over the box Z range),
-    /// the room's boundary elements, and elements whose bbox centre lies inside the offset outer polygon and the box Z range.
+    /// the room's boundary elements and the in-box elements hosted in them (inserts, curtain panels and mullions),
+    /// and elements whose bbox centre lies inside the offset outer polygon and the box Z range.
     /// Shared nested components follow their root family instance (kept when the root is kept, or when the root is not a candidate).
     /// Groups are kept when any member (recursively) is kept; whole-group hiding never fires in Revit 2026 because a model group
     /// reports CanBeHidden(view) == false, so members are hidden individually. Elements already hidden in the view, or that cannot
@@ -41,6 +42,8 @@ public static class Isolation
         var groups = inBox.OfType<Group>().ToList();
         var others = inBox.Where(e => e is not Group).ToList();
         var keep = new HashSet<ElementId>(shape.BoundaryIds);
+        var candidateIds = new HashSet<ElementId>(inBox.Select(e => e.Id));
+        KeepHostedInBoundary(doc, shape.BoundaryIds, candidateIds, keep);
 
         if (prism is not null && others.Count > 0)
         {
@@ -59,7 +62,6 @@ public static class Isolation
         }
 
         // Nested shared components take their root's decision (spec 8b.1); a root outside the candidates is never hidden.
-        var candidateIds = new HashSet<ElementId>(inBox.Select(e => e.Id));
         foreach (var fi in others.OfType<FamilyInstance>())
         {
             if (fi.SuperComponent is null) continue;
@@ -74,6 +76,33 @@ public static class Isolation
 
         return inBox.Where(e => !keep.Contains(e.Id) && e.CanBeHidden(view) && !e.IsHidden(view))
             .Select(e => e.Id).ToList();
+    }
+
+    /// <summary>
+    /// Spec 6.5: keeps the in-box elements hosted in the room's boundary elements (doors, windows, openings, embedded walls)
+    /// and, for curtain walls (boundary or embedded), their in-box panels and mullions.
+    /// </summary>
+    private static void KeepHostedInBoundary(Document doc, IEnumerable<ElementId> boundaryIds, HashSet<ElementId> candidateIds,
+        HashSet<ElementId> keep)
+    {
+        var queue = new Queue<ElementId>(boundaryIds);
+        var seen = new HashSet<ElementId>();
+        while (queue.Count > 0)
+        {
+            var id = queue.Dequeue();
+            if (!seen.Add(id) || doc.GetElement(id) is not HostObject host) continue;
+            var hosted = new List<ElementId>(host.FindInserts(true, false, true, true));
+            if (host is Wall { CurtainGrid: { } grid })
+            {
+                hosted.AddRange(grid.GetPanelIds());
+                hosted.AddRange(grid.GetMullionIds());
+            }
+            foreach (var h in hosted)
+            {
+                if (candidateIds.Contains(h)) keep.Add(h);
+                if (doc.GetElement(h) is Wall) queue.Enqueue(h); // embedded (curtain) wall: its own inserts and panels
+            }
+        }
     }
 
     /// <summary>Adds the (recursive) shared sub-components of in-box family instances, even when their own bbox misses the box.</summary>
