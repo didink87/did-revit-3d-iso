@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Configurations>Debug;Release</Configurations>
+    <RevitVersion>2026</RevitVersion>
+    <RootNamespace>DID3DISO.Revit</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\*.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <ProjectReference Include="..\DID3DISO.Core\DID3DISO.Core.csproj" />
+    <InternalsVisibleTo Include="DID3DISO.Revit.Tests" />
+  </ItemGroup>
+
+  <!-- Opt-in: dotnet build -p:InstallAddin=true copies the manifest into the user's Revit 2026 Addins folder.
+       Off by default so test runs and the user's own Revit never load an unfinished add-in by accident. -->
+  <Target Name="InstallAddin" AfterTargets="Build" Condition="'$(InstallAddin)' == 'true'">
+    <PropertyGroup>
+      <AddinDir>$(AppData)\Autodesk\Revit\Addins\$(RevitVersion)\</AddinDir>
+      <AddinText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\DID3DISO.addin').Replace('__ASSEMBLY__', '$(TargetPath)'))</AddinText>
+    </PropertyGroup>
+    <Warning Text="InstallAddin from Debug: slower add-in. Use -c Release." Condition="'$(Configuration)' == 'Debug'" />
+    <MakeDir Directories="$(AddinDir)" />
+    <WriteLinesToFile File="$(AddinDir)DID3DISO.addin" Lines="$(AddinText)" Overwrite="true" />
+  </Target>
+
+</Project>

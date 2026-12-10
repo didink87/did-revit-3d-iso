@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>DID3DISO</Name>
+    <Assembly>__ASSEMBLY__</Assembly>
+    <AddInId>5E8A2C71-3B9D-4F06-8D1E-A47C6B2F0E93</AddInId>
+    <FullClassName>DID3DISO.Revit.App</FullClassName>
+    <VendorId>DIDV</VendorId>
+    <VendorDescription>DID3DISO</VendorDescription>
+  </AddIn>
+</RevitAddIns>
