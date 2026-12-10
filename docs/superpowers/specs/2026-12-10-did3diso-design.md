@@ -170,8 +170,10 @@ a single live view per room.
 2. **Linked rooms:** fully supported for the **box** (link total transform, no shared-coordinate
    assumption). Isolation still runs on **host** elements against the prism in host coordinates;
    "boundary elements always kept" applies only to host rooms. Linked content is clipped only.
-3. **Cancel:** modeless progress window, checked **between rooms** only (one room is never
-   interrupted). Revit API calls stay on the main thread (ExternalEvent queue, as in View Range Section).
+3. **Cancel:** the whole batch runs inside the external command (a TransactionGroup cannot span
+   several ExternalEvent calls, and one Undo is wanted). A small progress window is shown and its
+   dispatcher is pumped **between rooms**, so Cancel is seen between rooms only (one room is never
+   interrupted). No ExternalEvent queue is needed.
 4. **View identity:** the schema stays on duplicates (Revit copies it). Refresh handles every
    DID3DISO view with its own stored settings. Re-running *Create* on a room updates **the oldest**
    DID3DISO view of that room (lowest ElementId); duplicates are touched only by Refresh.
