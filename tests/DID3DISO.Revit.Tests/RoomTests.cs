@@ -9,21 +9,6 @@ namespace DID3DISO.Revit.Tests;
 public class RoomTests
 {
     private const double Eps = 1e-6;
-    private static readonly string Log = Path.Combine(Path.GetTempPath(), "did3diso-room.log");
-    static RoomTests() { try { File.WriteAllText(Log, ""); } catch { } }
-    private static void L(string s) { File.AppendAllText(Log, s + "\n"); TestContext.WriteLine(s); }
-
-    /// <summary>Deletes warnings (e.g. "Room is not in a properly enclosed region") so no dialog blocks the test Revit.</summary>
-    private sealed class DropWarnings : IFailuresPreprocessor
-    {
-        public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
-        {
-            foreach (var f in fa.GetFailureMessages())
-                if (f.GetSeverity() == FailureSeverity.Warning) fa.DeleteWarning(f);
-            return FailureProcessingResult.Continue;
-        }
-    }
-
     private static ViewPlan PlanOf(Document doc, Level lvl) =>
         new FilteredElementCollector(doc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>()
             .First(v => !v.IsTemplate && v.GenLevel?.Id == lvl.Id);
@@ -71,7 +56,7 @@ public class RoomTests
             using (var t = new Transaction(doc, "unenclosed"))
             {
                 var fho = t.GetFailureHandlingOptions();
-                fho.SetFailuresPreprocessor(new DropWarnings());
+                fho.SetFailuresPreprocessor(new Fixtures.DropWarnings());
                 t.SetFailureHandlingOptions(fho);
                 t.Start();
                 open = doc.Create.NewRoom(lvl, new UV(50, 50));
@@ -84,7 +69,7 @@ public class RoomTests
             var targets = RoomResolver.Resolve(doc, new[] { open.Id, unplaced.Id, other.Id }, report);
             Assert.That(targets, Is.Empty);
             Assert.That(report.Items, Has.Count.EqualTo(2), "the wall is ignored silently");
-            L("Unenclosed: " + string.Join("; ", report.Items.Select(i => $"{i.Label} {i.Kind} {i.Reason}")) + $" openArea={open.Area} unplacedLoc={unplaced.Location}");
+            TestContext.WriteLine("Unenclosed: " + string.Join("; ", report.Items.Select(i => $"{i.Label} {i.Kind} {i.Reason}")) + $" openArea={open.Area} unplacedLoc={unplaced.Location}");
             Assert.That(report.Items.All(i => i.Kind == ResultKind.Skipped), Is.True);
             Assert.That(report.Items.Select(i => i.Reason), Is.EquivalentTo(new[] { "Room is not enclosed", "Room is not placed" }));
         }
@@ -105,7 +90,7 @@ public class RoomTests
             Assert.That(shape, Is.Not.Null);
             double h = HalfWall(doc);
             var (x0, y0, x1, y1) = Bbox(shape!.Outer);
-            L($"Rect: half={h} outer={x0},{y0}..{x1},{y1} Z={shape.MinZ}..{shape.MaxZ} ids={shape.BoundaryIds.Count} pts={shape.Outer.Count}");
+            TestContext.WriteLine($"Rect: half={h} outer={x0},{y0}..{x1},{y1} Z={shape.MinZ}..{shape.MaxZ} ids={shape.BoundaryIds.Count} pts={shape.Outer.Count}");
             // Finish boundary = wall interior faces (walls sit on the 0..20 x 0..15 centreline).
             Assert.That(x0, Is.EqualTo(0 + h).Within(Eps));
             Assert.That(y0, Is.EqualTo(0 + h).Within(Eps));
@@ -145,7 +130,7 @@ public class RoomTests
             Assert.That(shape, Is.Not.Null);
             double h = HalfWall(doc);
             var (x0, y0, x1, y1) = Bbox(shape!.Outer);
-            L($"Hole: half={h} loops={shape.Loops.Count} outer={x0},{y0}..{x1},{y1} ids={shape.BoundaryIds.Count}");
+            TestContext.WriteLine($"Hole: half={h} loops={shape.Loops.Count} outer={x0},{y0}..{x1},{y1} ids={shape.BoundaryIds.Count}");
             Assert.That(shape.Loops, Has.Count.EqualTo(2));
             Assert.That(x0, Is.EqualTo(0 + h).Within(Eps));
             Assert.That(y0, Is.EqualTo(0 + h).Within(Eps));

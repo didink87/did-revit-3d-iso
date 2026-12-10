@@ -12,9 +12,24 @@ internal static class Fixtures
     public static Document NewDoc(Application app) =>
         File.Exists(Template) ? app.NewProjectDocument(Template) : app.NewProjectDocument(UnitSystem.Metric);
 
+    /// <summary>Deletes warnings (overlapping walls, room enclosure, group edited outside edit mode) so no modal dialog stalls the test Revit.</summary>
+    public sealed class DropWarnings : IFailuresPreprocessor
+    {
+        public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
+        {
+            foreach (var f in fa.GetFailureMessages())
+                if (f.GetSeverity() == FailureSeverity.Warning) fa.DeleteWarning(f);
+            return FailureProcessingResult.Continue;
+        }
+    }
+
+    /// <summary>Runs <paramref name="action"/> in a committed transaction whose warnings are deleted.</summary>
     public static void Tx(Document doc, Action action, string name = "test")
     {
         using var t = new Transaction(doc, name);
+        var fho = t.GetFailureHandlingOptions();
+        fho.SetFailuresPreprocessor(new DropWarnings());
+        t.SetFailureHandlingOptions(fho);
         t.Start();
         action();
         t.Commit();

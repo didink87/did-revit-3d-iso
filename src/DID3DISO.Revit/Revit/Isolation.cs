@@ -17,8 +17,10 @@ public static class Isolation
     /// Host model elements whose bbox meets the box (axis-aligned outline of the footprint x box Z range) minus the keep set:
     /// elements intersecting the room prism (loops offset by <paramref name="sideMarginFt"/>, extruded over the box Z range),
     /// the room's boundary elements, and elements whose bbox centre lies inside the offset outer polygon and the box Z range.
-    /// Groups are kept when any member (recursively) is kept. Elements already hidden in the view, or that cannot be hidden, are skipped
-    /// (in Revit 2026 a model group reports CanBeHidden(view) == false, so groups never appear; their members are hidden individually).
+    /// Shared nested components follow their root family instance (kept when the root is kept, or when the root is not a candidate).
+    /// Groups are kept when any member (recursively) is kept; whole-group hiding never fires in Revit 2026 because a model group
+    /// reports CanBeHidden(view) == false, so members are hidden individually. Elements already hidden in the view, or that cannot
+    /// be hidden, are skipped.
     /// Read-only: no transaction needed.
     /// </summary>
     public static ICollection<ElementId> ComputeHideSet(Document doc, View3D view, RoomShape shape, BoxSpec box, double sideMarginFt)
@@ -32,6 +34,7 @@ public static class Isolation
             .WherePasses(new BoundingBoxIntersectsFilter(outline))
             .Where(IsCandidateCategory)
             .ToList();
+        AddSubComponents(doc, inBox);
         if (inBox.Count == 0) return new List<ElementId>();
 
         // Keep is evaluated over every in-box element (hidden or not) so a hand-hidden member still keeps its group.
@@ -55,12 +58,43 @@ public static class Isolation
             if (c.Z >= zMin && c.Z <= zMax && Geometry2D.Contains(outerPoly, new Vec2(c.X, c.Y))) keep.Add(e.Id);
         }
 
+        // Nested shared components take their root's decision (spec 8b.1); a root outside the candidates is never hidden.
+        var candidateIds = new HashSet<ElementId>(inBox.Select(e => e.Id));
+        foreach (var fi in others.OfType<FamilyInstance>())
+        {
+            if (fi.SuperComponent is null) continue;
+            var root = Root(fi);
+            bool rootKept = keep.Contains(root.Id) || !candidateIds.Contains(root.Id);
+            if (rootKept) keep.Add(fi.Id); else keep.Remove(fi.Id);
+        }
+
         var memo = new Dictionary<ElementId, bool>();
         foreach (var g in groups)
             if (GroupKept(doc, g, keep, memo, new HashSet<ElementId>())) keep.Add(g.Id);
 
         return inBox.Where(e => !keep.Contains(e.Id) && e.CanBeHidden(view) && !e.IsHidden(view))
             .Select(e => e.Id).ToList();
+    }
+
+    /// <summary>Adds the (recursive) shared sub-components of in-box family instances, even when their own bbox misses the box.</summary>
+    private static void AddSubComponents(Document doc, List<Element> inBox)
+    {
+        var seen = new HashSet<ElementId>(inBox.Select(e => e.Id));
+        for (int i = 0; i < inBox.Count; i++)
+        {
+            if (inBox[i] is not FamilyInstance fi) continue;
+            foreach (var id in fi.GetSubComponentIds())
+                if (seen.Add(id) && doc.GetElement(id) is { } sub && IsCandidateCategory(sub)) inBox.Add(sub);
+        }
+    }
+
+    /// <summary>Top-most family instance of a shared nested component chain.</summary>
+    private static Element Root(FamilyInstance fi)
+    {
+        Element cur = fi;
+        var visited = new HashSet<ElementId>();
+        while (cur is FamilyInstance f && f.SuperComponent is { } parent && visited.Add(cur.Id)) cur = parent;
+        return cur;
     }
 
     private static bool IsCandidateCategory(Element e)

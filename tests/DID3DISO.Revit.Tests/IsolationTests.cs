@@ -12,32 +12,6 @@ public class IsolationTests
     private static readonly double Bottom = DID3DISO.Core.Units.MmToFeet(150);
     private static readonly double Top = DID3DISO.Core.Units.MmToFeet(-50);
 
-    private static readonly string Log = Path.Combine(Path.GetTempPath(), "did3diso-isolation.log");
-    static IsolationTests() { try { File.WriteAllText(Log, ""); } catch { } }
-    private static void L(string s) { File.AppendAllText(Log, s + "\n"); TestContext.WriteLine(s); }
-
-    /// <summary>Deletes warnings (overlapping walls, room enclosure) so no dialog blocks the test Revit.</summary>
-    private sealed class DropWarnings : IFailuresPreprocessor
-    {
-        public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
-        {
-            foreach (var f in fa.GetFailureMessages())
-                if (f.GetSeverity() == FailureSeverity.Warning) fa.DeleteWarning(f);
-            return FailureProcessingResult.Continue;
-        }
-    }
-
-    private static void Tx(Document doc, Action action)
-    {
-        using var t = new Transaction(doc, "test");
-        var fho = t.GetFailureHandlingOptions();
-        fho.SetFailuresPreprocessor(new DropWarnings());
-        t.SetFailureHandlingOptions(fho);
-        t.Start();
-        action();
-        t.Commit();
-    }
-
     /// <summary>Walls along consecutive points (closed polyline when <paramref name="closed"/>).</summary>
     private static List<Wall> Walls(Document doc, Level lvl, bool closed, params (double X, double Y)[] pts)
     {
@@ -61,7 +35,7 @@ public class IsolationTests
         var shape = RoomGeometry.Read(target) ?? throw new InvalidOperationException("no room shape");
         var box = BoxFitter.Fit(shape.Outer, shape.MinZ, shape.MaxZ, Margin + extraBoxFt, Bottom, Top);
         View3D view = null!;
-        Tx(doc, () =>
+        Fixtures.Tx(doc, () =>
         {
             view = IsoViewFactory.CreateView(doc, "Iso " + room.Id);
             IsoViewFactory.ApplySectionBox(view, box);
@@ -94,7 +68,7 @@ public class IsolationTests
 
     private static void HideAll(Document doc, View3D view, ICollection<ElementId> hide)
     {
-        if (hide.Count > 0) Tx(doc, () => view.HideElements(hide));
+        if (hide.Count > 0) Fixtures.Tx(doc, () => view.HideElements(hide));
     }
 
     [Test]
@@ -106,7 +80,7 @@ public class IsolationTests
             var lvl = Fixtures.FirstLevel(doc);
             List<Wall> outer = null!; Wall shared = null!; Room a = null!;
             DirectShape fa = null!, fb = null!;
-            Tx(doc, () =>
+            Fixtures.Tx(doc, () =>
             {
                 outer = Walls(doc, lvl, true, (0, 0), (35, 0), (35, 15), (0, 15));
                 shared = Walls(doc, lvl, false, (20, 0), (20, 15))[0];
@@ -118,7 +92,7 @@ public class IsolationTests
             });
             var (view, shape, box) = Setup(doc, a);
             var hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
-            L($"Shared: hide=[{string.Join(",", hide)}] shared={shared.Id} fa={fa.Id} fb={fb.Id} far={outer[1].Id}");
+            TestContext.WriteLine($"Shared: hide=[{string.Join(",", hide)}] shared={shared.Id} fa={fa.Id} fb={fb.Id} far={outer[1].Id}");
 
             Assert.That(hide, Does.Not.Contain(shared.Id), "shared wall");
             Assert.That(hide, Does.Not.Contain(fa.Id), "A's furniture");
@@ -138,7 +112,7 @@ public class IsolationTests
         {
             var lvl = Fixtures.FirstLevel(doc);
             Room a = null!; DirectShape fa = null!, n1 = null!, n2 = null!;
-            Tx(doc, () =>
+            Fixtures.Tx(doc, () =>
             {
                 Walls(doc, lvl, true, (0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20));
                 Walls(doc, lvl, false, (20, 10), (20, 20), (10, 20));
@@ -153,13 +127,13 @@ public class IsolationTests
             Assert.That(Geometry2D.Contains(box.WorldFootprint(), new Vec2(15, 15)), Is.True, "notch lies inside the box");
 
             var hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
-            L($"L: hide=[{string.Join(",", hide)}] fa={fa.Id} n1={n1.Id} n2={n2.Id}");
+            TestContext.WriteLine($"L: hide=[{string.Join(",", hide)}] fa={fa.Id} n1={n1.Id} n2={n2.Id}");
             Assert.That(hide, Does.Contain(n1.Id), "notch furniture");
             Assert.That(hide, Does.Contain(n2.Id), "second notch furniture");
             Assert.That(hide, Does.Not.Contain(fa.Id), "A's furniture");
 
             // R2: an element the user hid by hand is never part of the hide set.
-            Tx(doc, () => view.HideElements(new[] { n2.Id }));
+            Fixtures.Tx(doc, () => view.HideElements(new[] { n2.Id }));
             hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
             Assert.That(hide, Does.Contain(n1.Id));
             Assert.That(hide, Does.Not.Contain(n2.Id), "hand-hidden element");
@@ -175,7 +149,7 @@ public class IsolationTests
         {
             var lvl = Fixtures.FirstLevel(doc);
             Room a = null!; Wall arcWall = null!; DirectShape bulge = null!, corner = null!;
-            Tx(doc, () =>
+            Fixtures.Tx(doc, () =>
             {
                 Walls(doc, lvl, false, (20, 15), (20, 0), (0, 0), (0, 15));
                 // Circle centre (10, 7.5), R 12.5; apex (10, 20).
@@ -189,7 +163,7 @@ public class IsolationTests
             Assert.That(Geometry2D.Contains(box.WorldFootprint(), new Vec2(10, 20)), Is.True, "arc apex inside box footprint");
 
             var hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
-            L($"Arc: hide=[{string.Join(",", hide)}] arc={arcWall.Id} bulge={bulge.Id} corner={corner.Id}");
+            TestContext.WriteLine($"Arc: hide=[{string.Join(",", hide)}] arc={arcWall.Id} bulge={bulge.Id} corner={corner.Id}");
             Assert.That(hide, Does.Not.Contain(arcWall.Id), "arc wall");
             Assert.That(hide, Does.Not.Contain(bulge.Id), "furniture in the arc bulge");
             Assert.That(hide, Does.Contain(corner.Id), "box corner beyond the arc");
@@ -207,7 +181,7 @@ public class IsolationTests
             Room a = null!;
             DirectShape i1 = null!, i2 = null!, o1 = null!, o2 = null!, o3 = null!, o4 = null!;
             Group g1 = null!, g2 = null!, g3 = null!, g4 = null!;
-            Tx(doc, () =>
+            Fixtures.Tx(doc, () =>
             {
                 a = Fixtures.RectRoom(doc, lvl, 0, 0, 20, 15);
                 i1 = Furniture(doc, 5, 5, 7, 7);
@@ -217,18 +191,18 @@ public class IsolationTests
                 o3 = Furniture(doc, 27, 10, 28, 11);
                 o4 = Furniture(doc, 27, 2, 28, 3);
             });
-            Tx(doc, () =>
+            Fixtures.Tx(doc, () =>
             {
                 g1 = doc.Create.NewGroup(new[] { i1.Id, o1.Id });
                 g2 = doc.Create.NewGroup(new[] { o2.Id, o3.Id });
                 g4 = doc.Create.NewGroup(new[] { i2.Id });
             });
-            Tx(doc, () => g3 = doc.Create.NewGroup(new[] { g4.Id, o4.Id }));
+            Fixtures.Tx(doc, () => g3 = doc.Create.NewGroup(new[] { g4.Id, o4.Id }));
 
             // Box 10 ft wider than the prism so the outside members are candidates.
             var (view, shape, box) = Setup(doc, a, extraBoxFt: 10);
             var hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
-            L($"Group: hide=[{string.Join(",", hide)}] g1={g1.Id} g2={g2.Id} g3={g3.Id} g4={g4.Id} i1={i1.Id} i2={i2.Id} o={o1.Id},{o2.Id},{o3.Id},{o4.Id}");
+            TestContext.WriteLine($"Group: hide=[{string.Join(",", hide)}] g1={g1.Id} g2={g2.Id} g3={g3.Id} g4={g4.Id} i1={i1.Id} i2={i2.Id} o={o1.Id},{o2.Id},{o3.Id},{o4.Id}");
 
             Assert.That(hide, Does.Contain(o1.Id), "outside member of a kept group");
             Assert.That(hide, Does.Contain(o2.Id));
@@ -259,7 +233,7 @@ public class IsolationTests
         {
             var lvl = Fixtures.FirstLevel(doc);
             Room a = null!, b = null!; Grid grid = null!;
-            Tx(doc, () =>
+            Fixtures.Tx(doc, () =>
             {
                 a = Fixtures.RectRoom(doc, lvl, 0, 0, 20, 15);
                 b = Fixtures.RectRoom(doc, lvl, 24, 0, 30, 15);
@@ -271,7 +245,7 @@ public class IsolationTests
 
             var (view, shape, box) = Setup(doc, a, extraBoxFt: 12);
             var hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
-            L($"Never: hide=[{string.Join(",", hide)}] lvl={lvl.Id} grid={grid.Id} a={a.Id} b={b.Id} bWalls={string.Join(",", bWalls)}");
+            TestContext.WriteLine($"Never: hide=[{string.Join(",", hide)}] lvl={lvl.Id} grid={grid.Id} a={a.Id} b={b.Id} bWalls={string.Join(",", bWalls)}");
 
             Assert.That(hide, Is.SupersetOf(bWalls), "neighbour walls are hidden");
             Assert.That(hide, Does.Not.Contain(lvl.Id));
@@ -287,5 +261,95 @@ public class IsolationTests
             HideAll(doc, view, hide);
         }
         finally { doc.Close(false); }
+    }
+
+    private const string GenericModelTemplate = @"C:\ProgramData\Autodesk\RVT 2026\Family Templates\English\Metric Generic Model.rft";
+
+    /// <summary>Solid box extrusion 0..size x 0..size x 0..height in a family document. Call inside a transaction.</summary>
+    private static void FamilyBox(Document fam, double size, double height)
+    {
+        var p = new[] { new XYZ(0, 0, 0), new XYZ(size, 0, 0), new XYZ(size, size, 0), new XYZ(0, size, 0) };
+        var arr = new CurveArray();
+        for (int i = 0; i < 4; i++) arr.Append(Line.CreateBound(p[i], p[(i + 1) % 4]));
+        var profile = new CurveArrArray();
+        profile.Append(arr);
+        var sp = SketchPlane.Create(fam, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, XYZ.Zero));
+        fam.FamilyCreate.NewExtrusion(true, profile, sp, height);
+    }
+
+    /// <summary>"Desk" family (2x2 ft) containing a shared nested "chair" (1x1 ft) placed at (+17, 0). Returns the .rfa path.</summary>
+    private static string DeskWithSharedChair(Application app, string dir)
+    {
+        string chairPath = Path.Combine(dir, "DID Chair.rfa"), deskPath = Path.Combine(dir, "DID Desk.rfa");
+        var chair = app.NewFamilyDocument(GenericModelTemplate);
+        try
+        {
+            Fixtures.Tx(chair, () =>
+            {
+                chair.OwnerFamily.get_Parameter(BuiltInParameter.FAMILY_SHARED).Set(1);
+                FamilyBox(chair, 1, 1.5);
+            });
+            chair.SaveAs(chairPath);
+        }
+        finally { chair.Close(false); }
+
+        var desk = app.NewFamilyDocument(GenericModelTemplate);
+        try
+        {
+            Fixtures.Tx(desk, () =>
+            {
+                FamilyBox(desk, 2, 2.5);
+                desk.LoadFamily(chairPath, out Family chairFam);
+                var sym = (FamilySymbol)desk.GetElement(chairFam.GetFamilySymbolIds().First());
+                sym.Activate();
+                desk.FamilyCreate.NewFamilyInstance(new XYZ(17, 0, 0), sym, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+            });
+            desk.SaveAs(deskPath);
+        }
+        finally { desk.Close(false); }
+        return deskPath;
+    }
+
+    [Test]
+    public void NestedSharedComponent_FollowsParent(Application app)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "did3diso-nested-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var doc = Fixtures.NewDoc(app);
+        try
+        {
+            var deskPath = DeskWithSharedChair(app, dir);
+            var lvl = Fixtures.FirstLevel(doc);
+            Room a = null!; FamilyInstance inDesk = null!, outDesk = null!;
+            Fixtures.Tx(doc, () =>
+            {
+                a = Fixtures.RectRoom(doc, lvl, 0, 0, 20, 15);
+                doc.LoadFamily(deskPath, out Family deskFam);
+                var sym = (FamilySymbol)doc.GetElement(deskFam.GetFamilySymbolIds().First());
+                sym.Activate();
+                var st = Autodesk.Revit.DB.Structure.StructuralType.NonStructural;
+                inDesk = doc.Create.NewFamilyInstance(new XYZ(5, 5, 0), sym, lvl, st);   // chair at x 22..23: outside the prism
+                outDesk = doc.Create.NewFamilyInstance(new XYZ(5, 20, 0), sym, lvl, st); // desk and chair outside the prism
+            });
+            var inChair = inDesk.GetSubComponentIds().Single();
+            var outChair = outDesk.GetSubComponentIds().Single();
+            Assert.That(((FamilyInstance)doc.GetElement(inChair)).SuperComponent?.Id, Is.EqualTo(inDesk.Id), "chair is a shared nested component");
+
+            var (view, shape, box) = Setup(doc, a, extraBoxFt: 10);
+            Assert.That(OutsideBox(doc.GetElement(inChair), box), Is.False, "chair lies inside the box");
+            var hide = Isolation.ComputeHideSet(doc, view, shape, box, Margin);
+            TestContext.WriteLine($"Nested: hide=[{string.Join(",", hide)}] inDesk={inDesk.Id} inChair={inChair} outDesk={outDesk.Id} outChair={outChair}");
+
+            Assert.That(hide, Does.Not.Contain(inDesk.Id), "desk inside the room");
+            Assert.That(hide, Does.Not.Contain(inChair), "chair follows its kept desk although outside the prism");
+            Assert.That(hide, Does.Contain(outDesk.Id), "desk outside the room");
+            Assert.That(hide, Does.Contain(outChair), "chair follows its hidden desk");
+            HideAll(doc, view, hide);
+        }
+        finally
+        {
+            doc.Close(false);
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 }
