@@ -27,7 +27,7 @@ public static class SettingsStore
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
     public static string DefaultPath { get; } = Path.Combine(
@@ -56,11 +56,23 @@ public static class SettingsStore
 
     public static string ToJson(IsoSettings s) => JsonSerializer.Serialize(s, Options);
 
-    /// <summary>Parses JSON; a <c>null</c> document yields defaults. Throws <see cref="JsonException"/> on invalid JSON.</summary>
+    /// <summary>
+    /// Parses JSON. Never throws: null, empty, malformed or wrong-typed input, unknown or integer enum
+    /// values all yield defaults. Missing keys keep their defaults.
+    /// </summary>
     public static IsoSettings FromJson(string json)
     {
-        var s = JsonSerializer.Deserialize<IsoSettings>(json, Options) ?? new IsoSettings();
-        // An explicit "NamePattern": null would violate the non-nullable contract.
-        return s.NamePattern is null ? s with { NamePattern = IsoSettings.DefaultNamePattern } : s;
+        if (string.IsNullOrWhiteSpace(json)) return new IsoSettings();
+        try
+        {
+            var s = JsonSerializer.Deserialize<IsoSettings>(json, Options);
+            if (s is null || !Enum.IsDefined(s.Mode) || !Enum.IsDefined(s.Viewpoint)) return new IsoSettings();
+            // An explicit "NamePattern": null would violate the non-nullable contract.
+            return s.NamePattern is null ? s with { NamePattern = IsoSettings.DefaultNamePattern } : s;
+        }
+        catch (Exception)
+        {
+            return new IsoSettings();
+        }
     }
 }

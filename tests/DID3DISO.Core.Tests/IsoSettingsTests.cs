@@ -89,4 +89,35 @@ public class IsoSettingsTests
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DID3DISO", "settings.json");
         Assert.Equal(expected, SettingsStore.DefaultPath);
     }
+    [Fact]
+    public void FromJson_PartialJson_KeepsDefaults()
+    {
+        Assert.Equal(new IsoSettings { Mode = IsoMode.BoxOnly }, SettingsStore.FromJson("{\"Mode\":\"BoxOnly\"}"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("null")]
+    [InlineData("{ not json !!")]
+    [InlineData("[1,2]")]
+    [InlineData("{\"SideMarginMm\":\"abc\"}")]
+    [InlineData("{\"Viewpoint\":\"XX\"}")]
+    public void FromJson_InvalidInput_ReturnsDefaults(string? json)
+    {
+        Assert.Equal(new IsoSettings(), SettingsStore.FromJson(json!));
+    }
+
+    [Theory]
+    [InlineData("{\"Mode\":7}")]
+    [InlineData("{\"Viewpoint\":99}")]
+    [InlineData("{\"Viewpoint\":1}")]
+    public void FromJson_IntegerEnums_Rejected_ReturnsDefaults(string json)
+    {
+        var s = SettingsStore.FromJson(json);
+        Assert.Equal(new IsoSettings(), s);
+        Assert.True(Enum.IsDefined(s.Mode));
+        Assert.True(Enum.IsDefined(s.Viewpoint));
+    }
 }
