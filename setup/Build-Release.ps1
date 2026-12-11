@@ -21,7 +21,7 @@ Copy-Item (Join-Path $out 'DID3DISO.*.dll'), (Join-Path $out 'DID3DISO.Revit.dep
 Copy-Item (Join-Path $root 'src\DID3DISO.Revit\DID3DISO.addin') $stage
 Copy-Item (Join-Path $PSScriptRoot 'Setup.bat'), (Join-Path $PSScriptRoot 'Install-DID3DISO.ps1') $stage
 Copy-Item (Join-Path $root 'README.md') $stage
-Copy-Item (Join-Path $PSScriptRoot 'BACA-DULU.txt') $stage
+Copy-Item (Join-Path $PSScriptRoot 'README-FIRST.txt'), (Join-Path $root 'LICENSE') $stage
 
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
 Write-Host "Package: $zip" -ForegroundColor Green

@@ -27,7 +27,7 @@ Revit 2026 only. Close Revit before installing.
 
 ### From the release zip (Setup.bat)
 
-1. Download `DID3DISO-x.y.z-Revit2026.zip` and extract the **whole** zip into one folder.
+1. Download `DID3DISO-x.y.z-Revit2026.zip` from the [Releases page](https://github.com/didink87/did-revit-3d-iso/releases/latest) and extract the **whole** zip into one folder.
 2. Double-click `Setup.bat` and choose **[1] Install / update**.
 3. Start Revit 2026. If an add-in security dialog appears, choose **Always Load**.
 
@@ -129,3 +129,7 @@ dotnet test tests/DID3DISO.Core.Tests
 process. If an unsigned `DID3DISO.addin` is installed, rename it to `.addin.disabled` while these tests run.
 
 The manual test checklist is in [`docs/manual-checklist.md`](docs/manual-checklist.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
